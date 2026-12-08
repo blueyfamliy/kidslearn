@@ -1,9 +1,176 @@
 import { useState, useEffect, useRef } from 'react';
 import {
   authStatus, registerAccount, loginAccount, googleLoginStart, googleLoginResult,
-  googleFirebaseLogin, IS_WEB,
+  googleFirebaseLogin, findLocalAccount, resetLocalPassword, IS_WEB,
 } from '../api';
 import './AuthScreen.css';
+
+// Adult-only question for the password reset: two-digit × one-digit is well
+// past what the kids (grades 1–2) can do, and a parent solves it in seconds.
+function adultQuestion() {
+  const a = 23 + Math.floor(Math.random() * 67);   // 23..89
+  const b = 6 + Math.floor(Math.random() * 4);     // 6..9
+  return { a, b, answer: a * b };
+}
+
+/**
+ * "Forgot password" for the web build. Accounts live only in this browser, so
+ * the flow is: e-mail → (account here?) → adult question + new password.
+ * On a new computer there is no account to reset — the screen says so plainly.
+ */
+function ResetPassword({ initialEmail, onAuthed, onBack, onRegister }) {
+  const [step, setStep] = useState('email');       // 'email' | 'missing' | 'verify'
+  const [email, setEmail] = useState(initialEmail || '');
+  const [savedHere, setSavedHere] = useState([]);
+  const [q, setQ] = useState(adultQuestion);
+  const [answer, setAnswer] = useState('');
+  const [pw, setPw] = useState('');
+  const [pw2, setPw2] = useState('');
+  const [showPw, setShowPw] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  async function checkEmail(e) {
+    e?.preventDefault();
+    setError(null);
+    if (!email.trim()) { setError('צריך להזין אימייל'); return; }
+    const r = await findLocalAccount(email);
+    setSavedHere(r.savedHere || []);
+    setStep(r.exists ? 'verify' : 'missing');
+  }
+
+  async function doReset(e) {
+    e?.preventDefault();
+    setError(null);
+    if (Number(String(answer).trim()) !== q.answer) {
+      setError('התשובה לא נכונה — הנה שאלה חדשה');
+      setQ(adultQuestion());
+      setAnswer('');
+      return;
+    }
+    if (pw.length < 6) { setError('הסיסמה צריכה להיות לפחות 6 תווים'); return; }
+    if (pw !== pw2) { setError('שתי הסיסמאות לא זהות'); return; }
+    setBusy(true);
+    try {
+      const r = await resetLocalPassword(email, pw);
+      onAuthed({ token: r.token, email: r.user.email, name: r.user.name || '' });
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="auth-card" onSubmit={step === 'verify' ? doReset : checkEmail}>
+      <div className="auth-stars">🔑</div>
+      <h1>KidsLearn</h1>
+      <p className="auth-sub">איפוס סיסמה</p>
+
+      {step === 'email' && (
+        <>
+          <label className="auth-field">
+            <span>האימייל של החשבון</span>
+            <input
+              type="email"
+              value={email}
+              onChange={e => setEmail(e.target.value)}
+              placeholder="name@example.com"
+              dir="ltr"
+              autoComplete="username"
+              autoFocus
+            />
+          </label>
+          {error && <div className="auth-error">{error}</div>}
+          <button type="submit" className="auth-submit">המשך</button>
+        </>
+      )}
+
+      {step === 'missing' && (
+        <>
+          <div className="auth-hint auth-hint-block">
+            <b>אין חשבון עם האימייל הזה בדפדפן הזה.</b>
+            <br />
+            החשבון וההתקדמות נשמרים בכל מחשב ודפדפן בנפרד. במחשב חדש פשוט נרשמים מחדש
+            (אפשר גם עם אותו אימייל), ואת ההתקדמות מעבירים עם "גיבוי והעברה למכשיר אחר" באזור ההורים.
+            {savedHere.length > 0 && (
+              <>
+                <br />
+                חשבונות ששמורים כאן: <span dir="ltr">{savedHere.join(', ')}</span>
+              </>
+            )}
+          </div>
+          <button type="button" className="auth-submit" onClick={() => onRegister(email)}>
+            ✨ להרשמה במחשב הזה
+          </button>
+          <button type="button" className="auth-toggle" onClick={() => setStep('email')}>
+            לנסות אימייל אחר
+          </button>
+        </>
+      )}
+
+      {step === 'verify' && (
+        <>
+          <div className="auth-hint auth-hint-block">
+            חשבון: <span dir="ltr">{email.trim().toLowerCase()}</span>
+            <br />
+            כדי לוודא שזה הורה, פתרו את התרגיל ובחרו סיסמה חדשה.
+          </div>
+          <label className="auth-field">
+            <span>כמה זה <span dir="ltr">{q.a} × {q.b}</span> ?</span>
+            <input
+              type="text"
+              inputMode="numeric"
+              value={answer}
+              onChange={e => setAnswer(e.target.value.replace(/[^\d]/g, ''))}
+              dir="ltr"
+              autoFocus
+            />
+          </label>
+          <label className="auth-field">
+            <span>סיסמה חדשה</span>
+            <div className="auth-pw-wrap">
+              <input
+                type={showPw ? 'text' : 'password'}
+                value={pw}
+                onChange={e => setPw(e.target.value)}
+                placeholder="לפחות 6 תווים"
+                dir="ltr"
+                autoComplete="new-password"
+              />
+              <button
+                type="button"
+                className="auth-pw-eye"
+                onClick={() => setShowPw(s => !s)}
+                aria-label={showPw ? 'הסתר סיסמה' : 'הצג סיסמה'}
+              >{showPw ? '🙈' : '👁️'}</button>
+            </div>
+          </label>
+          <label className="auth-field">
+            <span>הסיסמה החדשה שוב</span>
+            <input
+              type={showPw ? 'text' : 'password'}
+              value={pw2}
+              onChange={e => setPw2(e.target.value)}
+              dir="ltr"
+              autoComplete="new-password"
+            />
+          </label>
+          {/[֐-׿]/.test(pw) && (
+            <div className="auth-hint">⌨️ הסיסמה מכילה אותיות בעברית — אולי צריך להחליף שפה (Alt+Shift)</div>
+          )}
+          {error && <div className="auth-error">{error}</div>}
+          <button type="submit" className="auth-submit" disabled={busy}>
+            {busy ? '…' : '💾 שמור סיסמה והתחבר'}
+          </button>
+        </>
+      )}
+
+      <button type="button" className="auth-toggle" onClick={onBack}>
+        חזרה להתחברות
+      </button>
+    </form>
+  );
+}
 
 // Google "G" mark for the sign-in button.
 function GoogleIcon() {
@@ -18,7 +185,7 @@ function GoogleIcon() {
 }
 
 export default function AuthScreen({ onAuthed }) {
-  const [mode, setMode] = useState('login');      // 'login' | 'register'
+  const [mode, setMode] = useState('login');      // 'login' | 'register' | 'reset'
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
@@ -107,6 +274,28 @@ export default function AuthScreen({ onAuthed }) {
     }
   }
 
+  const footer = (
+    <div className="auth-footer">
+      {IS_WEB
+        ? '🔒 החשבון וההתקדמות נשמרים בדפדפן במכשיר הזה'
+        : '🔒 הסיסמה נשמרת מוצפנת על המחשב הזה'}
+    </div>
+  );
+
+  if (mode === 'reset') {
+    return (
+      <div className="auth">
+        <ResetPassword
+          initialEmail={email}
+          onAuthed={onAuthed}
+          onBack={() => { setError(null); setMode('login'); }}
+          onRegister={(em) => { setError(null); setEmail(em || ''); setPassword(''); setMode('register'); }}
+        />
+        {footer}
+      </div>
+    );
+  }
+
   return (
     <div className="auth">
       <form className="auth-card" onSubmit={submit}>
@@ -171,6 +360,16 @@ export default function AuthScreen({ onAuthed }) {
           {busy ? '…' : (isRegister ? '✨ צור חשבון' : '🔑 התחבר')}
         </button>
 
+        {IS_WEB && !isRegister && (
+          <button
+            type="button"
+            className="auth-toggle auth-forgot"
+            onClick={() => { setError(null); setMode('reset'); }}
+          >
+            שכחתי סיסמה
+          </button>
+        )}
+
         <div className="auth-divider"><span>או</span></div>
         {googleWaiting ? (
           <div className="auth-google-wait">
@@ -197,11 +396,7 @@ export default function AuthScreen({ onAuthed }) {
           {isRegister ? 'כבר יש חשבון? התחברו' : 'אין עדיין חשבון? הירשמו'}
         </button>
       </form>
-      <div className="auth-footer">
-        {IS_WEB
-          ? '🔒 החשבון וההתקדמות נשמרים בדפדפן במכשיר הזה'
-          : '🔒 הסיסמה נשמרת מוצפנת על המחשב הזה'}
-      </div>
+      {footer}
     </div>
   );
 }

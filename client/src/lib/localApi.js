@@ -761,6 +761,46 @@ export async function logoutAccount(token) {
   return { ok: true };
 }
 
+// ── Forgot password (web build) ────────────────────────────────────────────
+// Web accounts live only in this browser, so there is no server that could
+// e-mail a reset link. The password guards entry on this device, and whoever
+// can reach this browser can already read its storage. So a reset only has to
+// keep the kids out: the parent answers an adult arithmetic question (checked
+// on the screen) and picks a new password right here.
+
+/** Mask an e-mail for the "accounts saved here" hint: mor.avraham@gmail.com → mo***@gmail.com */
+function maskEmail(email) {
+  const [user, domain] = String(email).split('@');
+  if (!domain) return '***';
+  return `${user.slice(0, 2)}***@${domain}`;
+}
+
+/** Does this browser hold an account for the e-mail? Also hints which accounts it does hold. */
+export async function findLocalAccount(email) {
+  email = String(email || '').trim().toLowerCase();
+  const users = read(K.users, []) || [];
+  const u = users.find(x => x.email === email);
+  return {
+    exists: !!u,
+    google: !!u?.google,
+    savedHere: users.map(x => maskEmail(x.email)),
+  };
+}
+
+/** Set a new password for an account saved in this browser and sign it in. */
+export async function resetLocalPassword(email, newPassword) {
+  email = String(email || '').trim().toLowerCase();
+  if (String(newPassword || '').length < 6) throw new Error('הסיסמה צריכה להיות לפחות 6 תווים');
+  const users = read(K.users, []);
+  const u = users.find(x => x.email === email);
+  if (!u) throw new Error('אין חשבון עם האימייל הזה בדפדפן הזה');
+  // A Google-created account gets a password too, so it stops depending on Google.
+  Object.assign(u, await hashPassword(newPassword));
+  u.token = newToken();
+  write(K.users, users);
+  return { ok: true, token: u.token, user: { email: u.email, name: u.name } };
+}
+
 
 // ── Google sign-in (web build: Firebase Authentication, no server) ─────────
 // Firebase's SDK opens the Google popup and verifies the identity for us;

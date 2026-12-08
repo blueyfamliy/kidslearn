@@ -77,6 +77,10 @@ function describe(err) {
       return 'הדפדפן חסם את חלון ההתחברות — אפשרו חלונות קופצים ונסו שוב';
     case 'auth/network-request-failed':
       return 'שגיאת רשת — בדקו את החיבור לאינטרנט';
+    case 'auth/configuration-not-found':
+    case 'auth/operation-not-allowed':
+    case 'auth/invalid-api-key':
+      return 'ההתחברות עם Google עדיין לא מופעלת באתר — התחברו עם אימייל וסיסמה (שכחתם? לחצו "שכחתי סיסמה")';
     case 'auth/unauthorized-domain':
       return 'הכתובת הזו לא מאושרת להתחברות — צריך להוסיף אותה ב-Firebase Console';
     default:

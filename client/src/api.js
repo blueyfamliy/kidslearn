@@ -256,6 +256,9 @@ export const registerAccount  = WEB ? local.registerAccount  : serverRegister;
 export const loginAccount     = WEB ? local.loginAccount     : serverLogin;
 export const meAccount        = WEB ? local.meAccount        : serverMe;
 export const logoutAccount    = WEB ? local.logoutAccount    : serverLogout;
+// Web only: accounts live in this browser, so "forgot password" is a local reset.
+export const findLocalAccount   = WEB ? local.findLocalAccount   : (async () => ({ exists: false, savedHere: [] }));
+export const resetLocalPassword = WEB ? local.resetLocalPassword : (async () => { throw new Error('desktop'); });
 export const deviceLogin      = WEB ? (async () => { throw new Error('web'); }) : serverDeviceLogin;
 export const fetchMagicBox    = WEB ? (async () => ({ unlocked: false })) : serverFetchMagicBox;
 export const openMagicBox     = WEB ? (async () => { throw new Error('web'); }) : serverOpenMagicBox;
